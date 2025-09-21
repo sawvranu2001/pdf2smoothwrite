@@ -1,1 +1,1 @@
-# Convert images and pdfs to Write (svgz) document
+# Create a Write document from a PDF by generating smooth, scalable images
