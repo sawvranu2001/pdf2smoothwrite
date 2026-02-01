@@ -1,1 +1,1 @@
-# Create a Write document from a PDF by generating smooth, scalable images
+# Create a Write document (svgz) from a PDF by generating smooth, scalable images
