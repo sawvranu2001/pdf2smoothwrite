@@ -57,7 +57,8 @@ then
   exit 1
 fi
 
-SVGOUT=$(basename "$PDFIN" pdf)svg
+PARENT=$(dirname "$PDFIN")
+SVGOUT=${PDFIN%.pdf}.svg
 
 # if not passed -f, -l args, pdftocairo will generate a single svg file using <pageSet> and <page>, which is
 #  not supported by Write (yet), and will never be supported by browsers
@@ -74,15 +75,19 @@ fi
 echo "Converting $PDFIN to images..."
 if [ "$TRACE" = true ]
 then
-  convert -density 300 -quality 100 -scene 1 "$PDFIN" out-%03d.pbm
+  # convert -density 300 -quality 100 -scene 1 "$PDFIN" "$PARENT/out-%04d.pbm"
   IMAGEEXT='pbm'
-  # pdftoppm -mono -r 300 "$PDFIN" out
+  # pdftoppm -mono -r 300 "$PDFIN" "$PARENT/out"
+  pdftoppm -gray "$PDFIN" "$PARENT/out"
+  convert "$PARENT/out-*.pgm" -threshold 90% "$PARENT/out-%04d.pbm"
   # IMAGEEXT='pgm'
 else
-  (command -v pdftoppm >/dev/null 2>&1 && pdftoppm -png -r 300 "$PDFIN" out) || convert -density 300 -scene 1 "$PDFIN" out-%03d.png
+  (command -v pdftoppm >/dev/null 2>&1 && pdftoppm -png -r 300 "$PDFIN" out) || convert -density 300 -scene 1 "$PDFIN" out-%04d.png
   IMAGEEXT='png'
 fi
-if [ ! -f "out-1.$IMAGEEXT" ] && [ ! -f "out-01.$IMAGEEXT" ] && [ ! -f "out-001.$IMAGEEXT" ]; then
+
+set -- "$PARENT/out-"*."$IMAGEEXT"
+if [ ! -f "$1" ]; then
   echo "No page images found: make sure pdftoppm (from poppler-utils) or imagemagick and ghostscript are installed"
   exit 2
 fi
@@ -91,21 +96,20 @@ echo "Generating Write document..."
 printf '<svg id="write-document" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">\n' > "$SVGOUT"
 printf '<rect id="write-doc-background" width="100%%" height="100%%" fill="#808080"/>\n' >> "$SVGOUT"
 
-for IMAGE in out-*.$IMAGEEXT
-do
+for IMAGE in "$PARENT"/out-*."$IMAGEEXT"; do
   if [ "$TRACE" = true ]
   then
-    BASENAME=$(basename "$IMAGE" ."$IMAGEEXT")
-    potrace "$IMAGE" -s -W  900pt -o "$BASENAME.svg"
-    WIDTH=$(identify -format "%w" "$BASENAME.svg")
-    HEIGHT=$(identify -format "%h" "$BASENAME.svg")
+    SVGTMP=${IMAGE%.$IMAGEEXT}.svg
+    potrace "$IMAGE" -s -W  900pt -o "$SVGTMP"
+    WIDTH=$(identify -format "%w" "$SVGTMP")
+    HEIGHT=$(identify -format "%h" "$SVGTMP")
 
     printf '<svg class="write-page" color-interpolation="linearRGB" x="10" y="0" width="%dpx" height="%dpx" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">\n' $WIDTH $HEIGHT >> "$SVGOUT"
     printf '  <g class="write-content write-v3" xruling="0" yruling="0" marginLeft="0" papercolor="#FFFFFF" rulecolor="#7F0000FF">\n' >> "$SVGOUT"
     printf '    <g class="ruleline write-std-ruling write-scale-down" fill="none" stroke="#0000FF" stroke-width="1" shape-rendering="crispEdges" vector-effect="non-scaling-stroke">\n' >> "$SVGOUT"
     printf '      <rect class="pagerect" fill="#FFFFFF" stroke="none" x="0" y="0" width="%d" height="%d" />\n' $WIDTH $HEIGHT >> "$SVGOUT"
     printf '    </g>\n' >> "$SVGOUT" 
-    awk '/<g / {flag=1;} /<\/g>/ {flag=0} flag' "$BASENAME.svg" >> "$SVGOUT" 
+    awk '/<g / {flag=1;} /<\/g>/ {flag=0} flag' "$SVGTMP" >> "$SVGOUT" 
     printf '    </g>\n' >> "$SVGOUT" 
   else
     read WIDTH2 HEIGHT2 < <(file $IMAGE | cut -d "," -f 2 | cut -d " " -f 2,4)
@@ -130,9 +134,10 @@ done
 printf "\n</svg>" >> "$SVGOUT"
 
 [ "$COMPRESS" = true ] && gzip -S z "$SVGOUT"
-rm out-*.$IMAGEEXT
-if [ "$TRACE" = true ]
-  then
-  rm out-*.svg
-fi
+rm "$PARENT"/out-*
+# rm "$PARENT"/out-*."$IMAGEEXT"
+# if [ "$TRACE" = true ]
+#   then
+#   rm "$PARENT"/out-*.svg
+# fi
 echo "Finished creating $SVGOUT"z
